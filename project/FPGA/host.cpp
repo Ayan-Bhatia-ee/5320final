@@ -634,9 +634,18 @@ static uint32_t Chunk_len = 0;
 static uint32_t Roll = 0;
 static uint32_t Prime_pow_w = 1;              // CDC_PRIME^CDC_WINDOW
 
+static uint32_t Prime_pows[16];
+
 static void cdc_init() {
 	Prime_pow_w = 1;
 	for (int i = 0; i < CDC_WINDOW; i++) Prime_pow_w *= CDC_PRIME;
+
+	uint32_t p = 1;
+	for (int i = 15; i >= 0; i--) {
+		Prime_pows[i] = p;
+		p *= CDC_PRIME;
+	}
+
 	Chunk_len = 0;
 	Roll = 0;
 }
@@ -653,18 +662,57 @@ static void cdc_emit() {
 	Roll = 0;
 }
 
+
+// Compute 16-byte window hash at ptr[0..15] using NEON SIMD
+static inline uint32_t neon_hash16(const uint8_t* ptr) {
+	uint8x16_t bytes = vld1q_u8(ptr); // 16bytes load from ptr
+	uint16x8_t lo16  = vmovl_u8(vget_low_u8(bytes)); // 128 bits of 8 uint16 elements, each 0 extended from 8 to 16
+	uint16x8_t hi16  = vmovl_u8(vget_high_u8(bytes));
+
+	uint32x4_t b0 = vmovl_u16(vget_low_u16(lo16)); 
+	uint32x4_t b1 = vmovl_u16(vget_high_u16(lo16));
+	uint32x4_t b2 = vmovl_u16(vget_low_u16(hi16));
+	uint32x4_t b3 = vmovl_u16(vget_high_u16(hi16));
+
+	uint32x4_t acc = vmulq_u32(b0, vld1q_u32(&Prime_pows[0]));
+	acc = vmlaq_u32(acc, b1, vld1q_u32(&Prime_pows[4]));
+	acc = vmlaq_u32(acc, b2, vld1q_u32(&Prime_pows[8]));
+	acc = vmlaq_u32(acc, b3, vld1q_u32(&Prime_pows[12]));
+
+	return vaddvq_u32(acc);
+}
+
 static void cdc_push(const uint8_t* in, uint32_t n) {
-	for (uint32_t i = 0; i < n; i++) {
-		uint8_t b = in[i];
-		Roll = Roll * CDC_PRIME + b;
-		if (Chunk_len >= CDC_WINDOW)          // remove byte leaving the window
-			Roll -= Prime_pow_w * Chunk_buf[Chunk_len - CDC_WINDOW];
+	uint32_t i = 0; 
+
+	while (i < n) {
+		if (Chunk_len < MIN_CHUNK) {
+			uint32_t take = std::min(n - i, MIN_CHUNK - Chunk_len);
+			std::memcpy(Chunk_buf + Chunk_len, in + i, take);
+			Chunk_len += take;
+			i += take;
+
+			// Once we hit MIN_CHUNK, compute the 16-byte window hash with NEON
+			if (Chunk_len == MIN_CHUNK) {
+				Roll = neon_hash16(Chunk_buf + MIN_CHUNK - CDC_WINDOW);
+				if ((Roll & CDC_MASK) == 0) {
+					cdc_emit();
+				}
+			}
+			continue;
+		}
+
+		// Keep searching for mask within MIN CHUNK & MAX CHUNK
+		// Slide exisiting window by 1 byte 
+		uint8_t b = in[i++];
+		Roll = Roll * CDC_PRIME + b - Prime_pow_w * Chunk_buf[Chunk_len - CDC_WINDOW];
 		Chunk_buf[Chunk_len++] = b;
 
-		if (Chunk_len == MAX_CHUNK ||
-		    (Chunk_len >= MIN_CHUNK && (Roll & CDC_MASK) == 0))
+		if (Chunk_len == MAX_CHUNK || (Roll & CDC_MASK) == 0) {
 			cdc_emit();
+		}
 	}
+	
 }
 
 static void cdc_flush() {
