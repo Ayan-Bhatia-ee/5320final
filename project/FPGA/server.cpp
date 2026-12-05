@@ -35,7 +35,7 @@ int ESE532_Server::setup_server(int avg_blocksize) {
 	// Large receive buffer: packets keep queueing in the kernel while the encoder is busy
 	// compressing a chunk, so a burst of packets is not dropped. SO_RCVBUFFORCE (root) is allowed
 	// to exceed net.core.rmem_max; fall back to SO_RCVBUF if it is refused.
-	int rcvbuf = 8 * 1024 * 1024;
+	int rcvbuf = 128 * 1024 * 1024;
 	if (setsockopt(sockfd, SOL_SOCKET, SO_RCVBUFFORCE, &rcvbuf, sizeof(rcvbuf)) < 0)
 		setsockopt(sockfd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 	int actual = 0;

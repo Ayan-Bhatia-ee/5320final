@@ -14,12 +14,12 @@
 //   words [SHA_BATCH_HDR_WORDS, ...)      : chunk data, back to back; each chunk starts on a 4-byte
 //                                           boundary, i.e. chunk i+1 starts ceil(len_i / 4) words after chunk i
 // Output buffer: 8 words (32 bytes, standard big-endian digest byte order) per chunk, in chunk order.
-#define SHA_BATCH_MAX_CHUNKS 32
+#define SHA_BATCH_MAX_CHUNKS 64                                      // was 32; kernel and host must be rebuilt together
 #define SHA_BATCH_HDR_WORDS  SHA_BATCH_MAX_CHUNKS
 #define SHA_BATCH_IN_WORDS   (SHA_BATCH_HDR_WORDS + SHA_BATCH_MAX_CHUNKS * MAX_CHUNK_WORDS)
-#define SHA_BATCH_IN_BYTES   (SHA_BATCH_IN_WORDS * 4)                       // 262,272 bytes
+#define SHA_BATCH_IN_BYTES   (SHA_BATCH_IN_WORDS * 4)                       // 524,544 bytes (131,136 words)
 #define SHA_BATCH_OUT_WORDS  (SHA_BATCH_MAX_CHUNKS * (SHA256_DIGEST_SIZE / 4))
-#define SHA_BATCH_OUT_BYTES  (SHA_BATCH_OUT_WORDS * 4)                      // 1,024 bytes
+#define SHA_BATCH_OUT_BYTES  (SHA_BATCH_OUT_WORDS * 4)                      // 2,048 bytes (512 words)
 
 extern "C" {
 // input_data    : batch buffer laid out as above (lengths, then word-aligned chunk data)

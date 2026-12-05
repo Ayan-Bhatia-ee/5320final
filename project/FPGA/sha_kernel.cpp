@@ -13,6 +13,10 @@ static const uint32_t K256[64] = {
 	0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
 };
 
+// The m_axi depth pragmas in sha256_kernel need literal numbers: keep them in step with sha_kernel.h.
+static_assert(SHA_BATCH_IN_WORDS  == 131136, "update depth= for input_data in sha256_kernel");
+static_assert(SHA_BATCH_OUT_WORDS == 512,    "update depth= for output_digest in sha256_kernel");
+
 #define ROR32(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
 
 static inline uint32_t bswap32(uint32_t x) {
@@ -111,8 +115,8 @@ static void sha256_one_chunk(const uint32_t* in, uint32_t length, uint32_t h[8])
 
 // Batched top function: hashes num_chunks chunks per call (layout in sha_kernel.h).
 void sha256_kernel(const uint32_t* input_data, uint32_t* output_digest, uint32_t num_chunks) {
-	#pragma HLS INTERFACE m_axi port=input_data    offset=slave bundle=gmem0 depth=65568 max_read_burst_length=64
-	#pragma HLS INTERFACE m_axi port=output_digest offset=slave bundle=gmem1 depth=256
+	#pragma HLS INTERFACE m_axi port=input_data    offset=slave bundle=gmem0 depth=131136 max_read_burst_length=64
+	#pragma HLS INTERFACE m_axi port=output_digest offset=slave bundle=gmem1 depth=512
 
 	#pragma HLS INTERFACE s_axilite port=input_data    bundle=control
 	#pragma HLS INTERFACE s_axilite port=output_digest bundle=control
@@ -125,7 +129,7 @@ void sha256_kernel(const uint32_t* input_data, uint32_t* output_digest, uint32_t
 	uint32_t lens[SHA_BATCH_MAX_CHUNKS];
 	for (uint32_t i = 0; i < num_chunks; i++) {
 		#pragma HLS PIPELINE II=1
-		#pragma HLS LOOP_TRIPCOUNT min=1 max=32 avg=32
+		#pragma HLS LOOP_TRIPCOUNT min=1 max=64 avg=64
 		lens[i] = input_data[i];
 	}
 
@@ -133,7 +137,7 @@ void sha256_kernel(const uint32_t* input_data, uint32_t* output_digest, uint32_t
 	uint32_t digests[SHA_BATCH_OUT_WORDS];
 	uint32_t word_off = SHA_BATCH_HDR_WORDS;
 	for (uint32_t c = 0; c < num_chunks; c++) {
-		#pragma HLS LOOP_TRIPCOUNT min=1 max=32 avg=32
+		#pragma HLS LOOP_TRIPCOUNT min=1 max=64 avg=64
 		uint32_t length = lens[c];
 		if (length > MAX_CHUNK_SIZE) length = MAX_CHUNK_SIZE;   // guard: host never sends more
 
@@ -151,7 +155,7 @@ void sha256_kernel(const uint32_t* input_data, uint32_t* output_digest, uint32_t
 	// 3. Write all digests back in one burst
 	for (uint32_t i = 0; i < num_chunks * 8; i++) {
 		#pragma HLS PIPELINE II=1
-		#pragma HLS LOOP_TRIPCOUNT min=8 max=256 avg=256
+		#pragma HLS LOOP_TRIPCOUNT min=8 max=512 avg=512
 		output_digest[i] = digests[i];
 	}
 }
